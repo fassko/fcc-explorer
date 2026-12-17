@@ -39,7 +39,7 @@ curl -sS http://35.195.12.247:6662/info | npm run cli -- --stdin
 | Ledger state | Hex `teeInfo.state.state` decoded as UTF-8 JSON (when the extension publishes one) |
 | Attestation | JWT claims from Google Confidential Space (`hwmodel`, `sub`, `dbgstat`, …) or test `magic_pass` |
 
-Enter an extension id (decimal or `0x` hex) on Coston2 or Coston. The app calls `IMachineManager.getActiveTeeMachines` and loads `GET /info` from the registered production proxy. You can still paste a proxy URL or a saved JSON body.
+Enter an extension id (decimal or `0x` hex) on Flare, Coston2, or Coston. The app calls `IMachineManager.getActiveTeeMachines` and loads `GET /info` from the registered production proxy. You can still paste a proxy URL or a saved JSON body.
 
 ## Layout
 

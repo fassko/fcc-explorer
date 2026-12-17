@@ -410,7 +410,7 @@ function ExtensionMiss({
 }) {
   const registered = Boolean(body.instructionsSender);
   const machines = Array.isArray(body.machines) ? body.machines : [];
-  const chainId = body.chainId ?? 114;
+  const chainId = body.chainId ?? 14;
   const lead = body.fetchError
     ? "The registry lists a PRODUCTION machine, but its proxy did not return /info."
     : registered
@@ -481,7 +481,7 @@ function ExtensionMiss({
 export function Explorer() {
   const [mode, setMode] = useState<Mode>("extension");
   const [extensionId, setExtensionId] = useState("");
-  const [chainId, setChainId] = useState("114");
+  const [chainId, setChainId] = useState("14");
   const [url, setUrl] = useState("");
   const [paste, setPaste] = useState("");
   const [error, setError] = useState("");
@@ -666,6 +666,7 @@ export function Explorer() {
                   value={chainId}
                   onChange={(e) => setChainId(e.target.value)}
                 >
+                  <option value="14">Flare</option>
                   <option value="114">Coston2</option>
                   <option value="16">Coston</option>
                 </select>

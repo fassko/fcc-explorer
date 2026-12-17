@@ -17,7 +17,7 @@
     "fcc-info": "./cli.ts"
   },
   "dependencies": {
-    "@flarenetwork/flare-wagmi-periphery-package": "^3.7.0",
+    "@flarenetwork/flare-wagmi-periphery-package": "^3.10.0",
     "@tanstack/react-query": "^5.105.0",
     "next": "^16.4.3",
     "react": "^19.3.1",

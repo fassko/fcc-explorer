@@ -2,8 +2,15 @@
 
 import { type Address, type Hex } from "viem";
 import { useReadContract } from "wagmi";
-import { iMachineManagerAbi } from "@/lib/abi";
-import { CHAINS, IMACHINE_MANAGER_DOCS, TEE_MACHINE_STATUS } from "@/lib/chain";
+import { iFlareContractRegistryAbi, iMachineManagerAbi } from "@/lib/abi";
+import {
+  CHAINS,
+  FLARE_CONTRACT_REGISTRY,
+  FLARE_TEE_MANAGER_NAME,
+  IMACHINE_MANAGER_DOCS,
+  TEE_MACHINE_STATUS,
+  isZeroAddress,
+} from "@/lib/chain";
 import { Field } from "@/components/Field";
 import {
   addrUrl,
@@ -28,9 +35,23 @@ type Props = {
 function useMachineReads(props: Props) {
   const { teeId, chainId, extensionId } = props;
   const chain = CHAINS[chainId];
-  const mgr = chain?.flareTeeManager;
+  const chainIdOpt = chainId as 14 | 114 | 16;
+  const registryQ = useReadContract({
+    address: FLARE_CONTRACT_REGISTRY,
+    abi: iFlareContractRegistryAbi,
+    functionName: "getContractAddressByName",
+    args: [FLARE_TEE_MANAGER_NAME],
+    chainId: chainIdOpt,
+    query: { enabled: Boolean(chain) },
+  });
+  const mgr =
+    registryQ.data && !isZeroAddress(registryQ.data) ? registryQ.data : undefined;
   const enabled = Boolean(mgr && teeId);
-  const chainIdOpt = chainId as 114 | 16;
+  const registryError =
+    registryQ.error ??
+    (registryQ.isSuccess && !mgr
+      ? new Error(`FlareTeeManager is not registered on ${chain?.label ?? "this chain"}`)
+      : null);
 
   const statusQ = useReadContract({
     address: mgr,
@@ -96,12 +117,14 @@ function useMachineReads(props: Props) {
     attestationQ,
     peersQ,
     loading:
+      registryQ.isLoading ||
       statusQ.isLoading ||
       ownerQ.isLoading ||
       lastTsQ.isLoading ||
       machineQ.isLoading ||
       attestationQ.isLoading,
     error:
+      registryError ||
       statusQ.error ||
       ownerQ.error ||
       lastTsQ.error ||

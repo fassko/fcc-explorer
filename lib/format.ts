@@ -1,12 +1,20 @@
+import { flare, flareTestnet, songbird, songbirdTestnet, type Chain } from "viem/chains";
+
+function explorerUrl(chain: Chain): string {
+  const url = chain.blockExplorers?.default.url;
+  if (!url) throw new Error(`${chain.name} has no block explorer`);
+  return url;
+}
+
 export const EXPLORERS: Record<number, string> = {
-  114: "https://coston2-explorer.flare.network",
-  16: "https://coston-explorer.flare.network",
-  19: "https://songbird-explorer.flare.network",
-  14: "https://flare-explorer.flare.network",
+  [flare.id]: explorerUrl(flare),
+  [flareTestnet.id]: explorerUrl(flareTestnet),
+  [songbird.id]: explorerUrl(songbird),
+  [songbirdTestnet.id]: explorerUrl(songbirdTestnet),
 };
 
 export function explorerBase(chainId: number): string {
-  return EXPLORERS[Number(chainId)] || EXPLORERS[114];
+  return EXPLORERS[Number(chainId)] || explorerUrl(flare);
 }
 
 export function shortHex(h: string, left = 6, right = 4): string {

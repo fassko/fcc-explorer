@@ -6,7 +6,12 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { iExtensionManagerAbi, iMachineManagerAbi } from "./abi";
+import { flare, flareTestnet, songbirdTestnet, type Chain } from "viem/chains";
+import {
+  iExtensionManagerAbi,
+  iFlareContractRegistryAbi,
+  iMachineManagerAbi,
+} from "./abi";
 import { decodeBytes32String } from "./analyze";
 
 const FETCH_TIMEOUT_MS = 20_000;
@@ -30,26 +35,45 @@ export const IMACHINE_MANAGER_DOCS =
   "https://dev.flare.network/fcc/reference/IMachineManager";
 
 export type ChainConfig = {
+  chain: Chain;
   label: string;
   rpc: string;
   explorer: string;
-  flareTeeManager: Address;
 };
 
-export const CHAINS: Record<number, ChainConfig> = {
-  114: {
-    label: "Coston2",
-    rpc: "https://coston2-api.flare.network/ext/C/rpc",
-    explorer: "https://coston2-explorer.flare.network",
-    flareTeeManager: "0x1a9C4A0f9D76c0b1D91d22E24E573a9b377618aE",
-  },
-  16: {
-    label: "Coston",
-    rpc: "https://coston-api.flare.network/ext/C/rpc",
-    explorer: "https://coston-explorer.flare.network",
-    flareTeeManager: "0xc4885998f5D792ed88C5Af7a3AaCBe333f017658",
-  },
+/**
+ * Same address on Flare, Coston2, Songbird, and Coston.
+ * @see https://dev.flare.network/support/faqs#where-can-i-find-the-addresses-of-flares-core-smart-contracts
+ */
+export const FLARE_CONTRACT_REGISTRY =
+  "0xaD67FE66660Fb8dFE9d6b1b4240d8650e30F6019" as const satisfies Address;
+
+export const FLARE_TEE_MANAGER_NAME = "FlareTeeManager";
+
+/** Short names. RPC and explorer come from the viem chain. */
+const CHAIN_LABEL: Record<number, string> = {
+  [flare.id]: "Flare",
+  [flareTestnet.id]: "Coston2",
+  [songbirdTestnet.id]: "Coston",
 };
+
+function chainConfig(chain: Chain): ChainConfig {
+  const rpc = chain.rpcUrls.default.http[0];
+  const explorer = chain.blockExplorers?.default.url;
+  if (!rpc || !explorer) {
+    throw new Error(`${chain.name} is missing an RPC or block explorer`);
+  }
+  return {
+    chain,
+    label: CHAIN_LABEL[chain.id] ?? chain.name,
+    rpc,
+    explorer,
+  };
+}
+
+export const CHAINS: Record<number, ChainConfig> = Object.fromEntries(
+  [flare, flareTestnet, songbirdTestnet].map((chain) => [chain.id, chainConfig(chain)]),
+);
 
 export function getChain(chainId: number | string): ChainConfig | null {
   const id = Number(chainId);
@@ -108,8 +132,36 @@ function requireChain(chainId: number | string): ChainConfig & { id: number } {
 
 function publicClient(chain: ChainConfig) {
   return createPublicClient({
+    chain: chain.chain,
     transport: http(chain.rpc, { timeout: FETCH_TIMEOUT_MS }),
   });
+}
+
+const teeManagerCache = new Map<number, Promise<Address>>();
+
+/** `FlareContractRegistry.getContractAddressByName("FlareTeeManager")`. */
+export function getFlareTeeManager(chain: ChainConfig): Promise<Address> {
+  const cached = teeManagerCache.get(chain.chain.id);
+  if (cached) return cached;
+  const pending = publicClient(chain)
+    .readContract({
+      address: FLARE_CONTRACT_REGISTRY,
+      abi: iFlareContractRegistryAbi,
+      functionName: "getContractAddressByName",
+      args: [FLARE_TEE_MANAGER_NAME],
+    })
+    .then((address) => {
+      if (isZeroAddress(address)) {
+        throw new Error(`FlareTeeManager is not registered on ${chain.label}`);
+      }
+      return address;
+    })
+    .catch((err) => {
+      teeManagerCache.delete(chain.chain.id);
+      throw err;
+    });
+  teeManagerCache.set(chain.chain.id, pending);
+  return pending;
 }
 
 function badInput(message: string) {
@@ -136,7 +188,7 @@ export async function getTeeExtensionInstructionsSender(
   const chain = requireChain(chainId);
   const client = publicClient(chain);
   const address = await client.readContract({
-    address: chain.flareTeeManager,
+    address: await getFlareTeeManager(chain),
     abi: iExtensionManagerAbi,
     functionName: "getTeeExtensionInstructionsSender",
     args: [BigInt(extensionId)],
@@ -163,10 +215,11 @@ export async function lookupProductionExtension({
   const chain = requireChain(cid);
   const id = parseExtensionId(extensionId);
   const client = publicClient(chain);
+  const mgr = await getFlareTeeManager(chain);
 
   const [[teeIds, urls], instructionsSender] = await Promise.all([
     client.readContract({
-      address: chain.flareTeeManager,
+      address: mgr,
       abi: iMachineManagerAbi,
       functionName: "getActiveTeeMachines",
       args: [id],
@@ -192,8 +245,9 @@ export async function lookupProductionExtension({
 export async function getTeeMachineStatus(chainId: number, teeId: string) {
   const chain = requireChain(chainId);
   const client = publicClient(chain);
+  const mgr = await getFlareTeeManager(chain);
   const status = await client.readContract({
-    address: chain.flareTeeManager,
+    address: mgr,
     abi: iMachineManagerAbi,
     functionName: "getTeeMachineStatus",
     args: [normalizeAddress(teeId)],
@@ -203,7 +257,7 @@ export async function getTeeMachineStatus(chainId: number, teeId: string) {
     status: n,
     label: teeMachineStatusLabel(n),
     docsUrl: IMACHINE_MANAGER_DOCS,
-    flareTeeManager: chain.flareTeeManager,
+    flareTeeManager: mgr,
   };
 }
 
@@ -222,8 +276,8 @@ export async function lookupTeeMachine({
 }) {
   const chain = requireChain(chainId);
   const id = normalizeAddress(teeId);
-  const mgr = chain.flareTeeManager;
   const client = publicClient(chain);
+  const mgr = await getFlareTeeManager(chain);
 
   let extId: bigint | null = null;
   if (extensionId != null && extensionId !== "") {
